@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: orders-prod
+resources:
+  - ../../base
+# The pipeline owns the two blocks below. It sets the image to a signed digest
+# and records which build is running, then commits the change for Argo CD to sync.
+images:
+  - name: orders-api
+    newName: localhost:5001/orders-api
+    newTag: bootstrap
+configMapGenerator:
+  - name: orders-api-build
+    envs: [build.env]
+replicas:
+  - name: orders-api
+    count: 3
+patches:
+  - target: { kind: Service, name: orders-api }
+    patch: |-
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30082

@@ -1,0 +1,98 @@
+# In-cluster guardrails, enforced by the API server itself (ValidatingAdmissionPolicy, CEL).
+# They apply to every namespace labelled devsecops.io/enforce=true, so a workload that
+# slipped past the pipeline (or was applied by hand) is still rejected.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: trusted-images
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "statefulsets", "daemonsets"]
+  variables:
+    - name: podSpec
+      expression: "object.kind == 'Pod' ? object.spec : object.spec.template.spec"
+    - name: containers
+      expression: >-
+        variables.podSpec.containers +
+        (has(variables.podSpec.initContainers) ? variables.podSpec.initContainers : [])
+  validations:
+    - expression: "variables.containers.all(c, c.image.startsWith('localhost:5001/'))"
+      message: "images must come from the trusted registry localhost:5001"
+      reason: Forbidden
+    - expression: "variables.containers.all(c, c.image.contains('@sha256:'))"
+      message: "images must be pinned by digest (the pipeline deploys the signed digest, never a tag)"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: restricted-workloads
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "statefulsets", "daemonsets"]
+  variables:
+    - name: podSpec
+      expression: "object.kind == 'Pod' ? object.spec : object.spec.template.spec"
+  validations:
+    - expression: >-
+        has(variables.podSpec.securityContext) &&
+        has(variables.podSpec.securityContext.runAsNonRoot) &&
+        variables.podSpec.securityContext.runAsNonRoot == true
+      message: "pod securityContext.runAsNonRoot must be true"
+    - expression: >-
+        !has(variables.podSpec.hostNetwork) || variables.podSpec.hostNetwork == false
+      message: "hostNetwork is not allowed"
+    - expression: >-
+        variables.podSpec.containers.all(c,
+          has(c.securityContext) &&
+          has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
+          has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
+          (!has(c.securityContext.privileged) || c.securityContext.privileged == false) &&
+          has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) &&
+          c.securityContext.capabilities.drop.exists(x, x == 'ALL'))
+      message: "containers must drop ALL capabilities, disallow privilege escalation and use a read-only root filesystem"
+    - expression: >-
+        variables.podSpec.containers.all(c,
+          has(c.resources) && has(c.resources.limits) &&
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+      message: "containers must set cpu and memory limits"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: trusted-images
+spec:
+  policyName: trusted-images
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: { devsecops.io/enforce: "true" }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: restricted-workloads
+spec:
+  policyName: restricted-workloads
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: { devsecops.io/enforce: "true" }

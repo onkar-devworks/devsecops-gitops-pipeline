@@ -1,0 +1,23 @@
+# Plugins this setup relies on. They are already in the pinned base image
+# (jenkinsciinfra/jenkins-lts, the Jenkins project's own controller image), so the
+# build needs no access to the update center. If you switch the base to
+# jenkins/jenkins:lts-jdk21, uncomment the jenkins-plugin-cli line in the Dockerfile.
+ansicolor:1.0.6
+cloudbees-folder:6.1037.v4cb_8573b_72a_a_
+configuration-as-code:1985.vdda_32d0c4ea_b_
+coverage:2.2879.v7434570a_8b_94
+credentials-binding:702.vfe613e537e88
+dark-theme:574.va_19f05d54df5
+git:5.7.0
+htmlpublisher:427
+job-dsl:1.93
+junit:1335.v6b_a_a_e18534e1
+matrix-auth:3.2.7
+pipeline-graph-view:619.v92f3fcdc39db_
+pipeline-input-step:534.v352f0a_e98918
+pipeline-stage-view:2.38
+plain-credentials:199.v9f8e1f741799
+timestamper:1.30
+warnings-ng:12.9749.va_2c1361722d3
+workflow-aggregator:608.v67378e9d3db_1
+workflow-multibranch:811.vcd33d074c2a_0

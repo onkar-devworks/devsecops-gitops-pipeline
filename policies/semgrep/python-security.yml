@@ -1,0 +1,77 @@
+# Project-specific Semgrep rules. They run offline (no registry download) so the
+# SAST gate is reproducible, and they encode the team's own "never do this" list.
+rules:
+  - id: subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: subprocess called with shell=True. Pass an argument list instead (command injection risk).
+    metadata: { cwe: "CWE-78: OS Command Injection", category: security }
+    pattern-either:
+      - pattern: subprocess.$FUNC(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+
+  - id: unsafe-yaml-load
+    languages: [python]
+    severity: ERROR
+    message: yaml.load without SafeLoader can construct arbitrary objects. Use yaml.safe_load.
+    metadata: { cwe: "CWE-502: Deserialization of Untrusted Data", category: security }
+    patterns:
+      - pattern: yaml.load(...)
+      - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+      - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+
+  - id: pickle-deserialization
+    languages: [python]
+    severity: ERROR
+    message: pickle on untrusted data allows remote code execution.
+    metadata: { cwe: "CWE-502: Deserialization of Untrusted Data", category: security }
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+
+  - id: eval-or-exec
+    languages: [python]
+    severity: ERROR
+    message: eval/exec on dynamic input is code injection waiting to happen.
+    metadata: { cwe: "CWE-95: Eval Injection", category: security }
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: tls-verification-disabled
+    languages: [python]
+    severity: ERROR
+    message: TLS certificate verification is disabled.
+    metadata: { cwe: "CWE-295: Improper Certificate Validation", category: security }
+    pattern-either:
+      - pattern: requests.$FUNC(..., verify=False, ...)
+      - pattern: httpx.$FUNC(..., verify=False, ...)
+      - pattern: httpx.Client(..., verify=False, ...)
+
+  - id: sql-string-formatting
+    languages: [python]
+    severity: ERROR
+    message: SQL built with string formatting. Use parameterised queries.
+    metadata: { cwe: "CWE-89: SQL Injection", category: security }
+    pattern-either:
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute("..." % $X, ...)
+      - pattern: $CUR.execute("..." + $X, ...)
+      - pattern: $CUR.execute("...".format(...), ...)
+
+  - id: weak-hash
+    languages: [python]
+    severity: WARNING
+    message: MD5/SHA1 are not collision resistant. Use hashlib.sha256 or better.
+    metadata: { cwe: "CWE-327: Broken or Risky Cryptographic Algorithm", category: security }
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+
+  - id: fastapi-debug-enabled
+    languages: [python]
+    severity: WARNING
+    message: FastAPI debug mode leaks stack traces to clients.
+    metadata: { cwe: "CWE-489: Active Debug Code", category: security }
+    pattern: FastAPI(..., debug=True, ...)

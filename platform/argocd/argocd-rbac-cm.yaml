@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+data:
+  policy.default: role:readonly
+  policy.csv: |
+    # CI can read and sync the app environments. It cannot change projects, repos,
+    # clusters or settings, and it cannot touch the platform guardrails.
+    p, role:ci, applications, get, orders/*, allow
+    p, role:ci, applications, sync, orders/*, allow
+    g, jenkins, role:ci
+  scopes: "[groups]"

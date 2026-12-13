@@ -1,0 +1,19 @@
+# App namespaces are owned here (not by the app) so their security labels can't be
+# removed by an application change. Pod Security Admission "restricted" is enforced too.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orders-dev
+  labels:
+    devsecops.io/enforce: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orders-prod
+  labels:
+    devsecops.io/enforce: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

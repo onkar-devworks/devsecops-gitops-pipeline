@@ -1,0 +1,47 @@
+# Least-privilege Argo CD project for the app: one source repo, two namespaces,
+# and no cluster-scoped resources at all.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: orders
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: orders-api environments
+  sourceRepos: [GITOPS_REPO_URL]
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: orders-dev }
+    - { server: https://kubernetes.default.svc, namespace: orders-prod }
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - { group: "", kind: ServiceAccount }
+    - { group: "", kind: Service }
+    - { group: "", kind: ConfigMap }
+    - { group: apps, kind: Deployment }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: policy, kind: PodDisruptionBudget }
+  roles:
+    - name: ci
+      description: Used by Jenkins to watch rollouts. It can read and sync, nothing else.
+      policies:
+        - p, proj:orders:ci, applications, get, orders/*, allow
+        - p, proj:orders:ci, applications, sync, orders/*, allow
+---
+# Platform guardrails (namespaces + admission policies) live in their own project.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: Cluster guardrails owned by the platform team
+  sourceRepos: [GITOPS_REPO_URL]
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: "*" }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+    - { group: admissionregistration.k8s.io, kind: ValidatingAdmissionPolicy }
+    - { group: admissionregistration.k8s.io, kind: ValidatingAdmissionPolicyBinding }

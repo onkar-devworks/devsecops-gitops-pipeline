@@ -1,0 +1,30 @@
+# Argo CD v3.6.6 from the upstream release manifest, plus local hardening/config.
+# scripts/up.sh can override the Argo CD image (ARGOCD_IMAGE) for a registry mirror.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml
+  - argocd-server-nodeport.yaml
+images:
+  # Same official Docker library image that upstream pulls through public.ecr.aws.
+  - name: public.ecr.aws/docker/library/redis
+    newName: docker.io/library/redis
+patches:
+  - path: argocd-cm.yaml
+  - path: argocd-rbac-cm.yaml
+  - path: argocd-cmd-params-cm.yaml
+  # The redis tag is pinned, so there is no need to re-pull it on every restart.
+  - target: { kind: Deployment, name: argocd-redis }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+  # No SSO is configured locally, so don't run Dex at all (less attack surface).
+  - target: { kind: Deployment, name: argocd-dex-server }
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: argocd-dex-server

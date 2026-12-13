@@ -1,0 +1,4 @@
+# Runtime dependencies, pinned. Scanned by Trivy (SCA) in the pipeline.
+fastapi==0.168.0
+uvicorn==0.56.0
+prometheus-client==0.26.0

@@ -1,0 +1,95 @@
+# Gitea (source + GitOps repos), Jenkins controller and the DevSecOps agent.
+# Everything joins the "kind" Docker network that `kind create cluster` creates, so
+# containers and cluster nodes can reach each other by name.
+name: devsecops
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  gitea:
+    <<: *restart
+    image: gitea/gitea:1.27.3
+    container_name: gitea
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__server__DOMAIN: localhost
+      GITEA__server__ROOT_URL: http://localhost:3000/
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__service__REQUIRE_SIGNIN_VIEW: "true"
+      GITEA__webhook__ALLOWED_HOST_LIST: "devsecops-control-plane,jenkins"
+      GITEA__webhook__SKIP_TLS_VERIFY: "true"   # Argo CD uses a self-signed cert locally
+      GITEA__log__LEVEL: warn
+    volumes:
+      - gitea-data:/data
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [kind]
+
+  jenkins:
+    <<: *restart
+    build: ./jenkins/controller
+    image: devsecops/jenkins-controller:local
+    container_name: jenkins
+    secrets:
+      - jenkins_admin_password
+      - gitea_token
+      - argocd_token
+      - cosign_key
+      - cosign_pub
+      - cosign_password
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - ./jenkins/controller/casc.yaml:/var/jenkins_casc/casc.yaml:ro  # edit + "Reload existing configuration"
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [kind]
+
+  jenkins-agent:
+    <<: *restart
+    build:
+      context: ./jenkins/agent
+      args:
+        ARGOCD_IMAGE: ${ARGOCD_IMAGE:-quay.io/argoproj/argocd:v3.6.6}
+    image: devsecops/jenkins-agent:local
+    container_name: jenkins-agent
+    depends_on: [jenkins]
+    environment:
+      JENKINS_URL: http://jenkins:8080
+      JENKINS_AGENT_NAME: devsecops-agent
+      # Extra flags for `docker buildx build`, e.g. --secret for a private package index.
+      DOCKER_BUILD_EXTRA_ARGS: ${DOCKER_BUILD_EXTRA_ARGS:-}
+      TRIVY_SKIP_VERSION_CHECK: "true"
+      TRIVY_DISABLE_TELEMETRY: "true"
+      SYFT_CHECK_FOR_APP_UPDATE: "false"
+    # Builds use the host Docker daemon. That is root-equivalent on the host, which is
+    # acceptable for a laptop lab; on a shared cluster use rootless BuildKit or Kaniko pods.
+    group_add:
+      - "${DOCKER_GID:-0}"
+    secrets:
+      - jenkins_admin_password
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - trivy-cache:/home/jenkins/.cache/trivy
+    networks: [kind]
+
+secrets:
+  jenkins_admin_password: { file: ./.secrets/jenkins_admin_password }
+  gitea_token:            { file: ./.secrets/gitea_token }
+  argocd_token:           { file: ./.secrets/argocd_token }
+  cosign_key:             { file: ./.secrets/cosign.key }
+  cosign_pub:             { file: ./.secrets/cosign.pub }
+  cosign_password:        { file: ./.secrets/cosign_password }
+
+volumes:
+  gitea-data:
+  jenkins-home:
+  trivy-cache:
+
+networks:
+  kind:
+    external: true

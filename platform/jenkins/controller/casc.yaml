@@ -1,0 +1,126 @@
+# Jenkins Configuration as Code. Secrets come from files mounted at /run/secrets
+# (docker compose secrets), never from this file.
+jenkins:
+  systemMessage: "DevSecOps GitOps pipeline: Jenkins CI + security gates, Argo CD CD. Configured as code."
+  numExecutors: 0
+  mode: EXCLUSIVE
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          name: Admin
+          password: "${readFile:/run/secrets/jenkins_admin_password}"
+  authorizationStrategy:
+    globalMatrix:
+      entries:
+        - user: { name: admin, permissions: [Overall/Administer] }
+        - group: { name: authenticated, permissions: [Overall/Read, Job/Read, Job/Build] }
+  crumbIssuer:
+    standard:
+      excludeClientIPFromCrumb: false
+  disableRememberMe: true
+  remotingSecurity:
+    enabled: true
+  slaveAgentPort: -1           # no TCP agent port: inbound agents connect over WebSocket only
+  nodes:
+    - permanent:
+        name: devsecops-agent
+        labelString: devsecops docker linux
+        numExecutors: 2
+        remoteFS: /home/jenkins/agent
+        mode: EXCLUSIVE
+        launcher:
+          inbound:
+            webSocket: true
+        retentionStrategy: always
+  globalNodeProperties:
+    - envVars:
+        env:
+          - { key: REGISTRY, value: "localhost:5001" }
+          - { key: REGISTRY_INTERNAL, value: "kind-registry:5000" }
+          - { key: GITOPS_REPO, value: "http://gitea:3000/platform/orders-gitops.git" }
+          - { key: ARGOCD_SERVER, value: "devsecops-control-plane:30443" }
+          - { key: APP_URL_DEV, value: "http://devsecops-control-plane:30081" }
+          - { key: APP_URL_PROD, value: "http://devsecops-control-plane:30082" }
+
+security:
+  scriptApproval:
+    approvedSignatures: []
+  gitHostKeyVerificationConfiguration:
+    sshHostKeyVerificationStrategy: "knownHostsFileVerificationStrategy"
+
+appearance:
+  themeManager:
+    disableUserThemes: false
+    theme: "darkSystem"
+
+unclassified:
+  location:
+    url: "http://localhost:8080/"
+    adminAddress: "jenkins@devsecops.local"
+  timestamper:
+    allPipelines: true
+  buildDiscarders:
+    configuredBuildDiscarders:
+      - "jobBuildDiscarder"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: gitea
+              description: Gitea bot account (clone source, push to the GitOps repo)
+              username: jenkins-bot
+              password: "${readFile:/run/secrets/gitea_token}"
+          - string:
+              scope: GLOBAL
+              id: argocd-token
+              description: Argo CD API token for the 'jenkins' account (role:ci)
+              secret: "${readFile:/run/secrets/argocd_token}"
+          - file:
+              scope: GLOBAL
+              id: cosign-key
+              description: cosign private key used to sign release images
+              fileName: cosign.key
+              secretBytes: "${readFileBase64:/run/secrets/cosign_key}"
+          - file:
+              scope: GLOBAL
+              id: cosign-pub
+              description: cosign public key
+              fileName: cosign.pub
+              secretBytes: "${readFileBase64:/run/secrets/cosign_pub}"
+          - string:
+              scope: GLOBAL
+              id: cosign-password
+              description: cosign private key password
+              secret: "${readFile:/run/secrets/cosign_password}"
+
+jobs:
+  - script: |
+      multibranchPipelineJob('orders-api') {
+        displayName('orders-api')
+        description('Build, test, scan, sign and deliver orders-api via GitOps. Jenkinsfile in the repo root.')
+        branchSources {
+          branchSource {
+            source {
+              git {
+                id('orders-api-gitea')
+                remote('http://gitea:3000/platform/orders-api.git')
+                credentialsId('gitea')
+                traits {
+                  gitBranchDiscovery()
+                }
+              }
+            }
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
+        }
+        triggers {
+          periodicFolderTrigger { interval('1m') }
+        }
+      }

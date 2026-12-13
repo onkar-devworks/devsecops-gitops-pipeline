@@ -1,0 +1,11 @@
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["orders_api"]
+branch = true
+
+[tool.bandit]
+exclude_dirs = ["tests"]

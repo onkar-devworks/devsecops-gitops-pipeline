@@ -1,0 +1,26 @@
+# Local cluster: 1 control plane + 2 workers, Kubernetes v1.37 (kind v0.33 default image).
+# kind node images (v0.27+) read per-registry config from /etc/containerd/certs.d,
+# which scripts/up.sh uses to point localhost:5001 at the local registry container.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: devsecops
+kubeadmConfigPatches:
+  # Only needed on hosts still on cgroup v1 (Kubernetes >= 1.35 refuses it by default).
+  # Harmless on cgroup v2 hosts.
+  - |
+    kind: KubeletConfiguration
+    failCgroupV1: false
+containerdConfigPatches:
+  # Only needed when the host is itself a restricted VM/container that does not allow
+  # lowering oom_score_adj (some CI sandboxes). Harmless elsewhere.
+  - |-
+    [plugins."io.containerd.grpc.v1.cri"]
+      restrict_oom_score_adj = true
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { containerPort: 30443, hostPort: 8443, listenAddress: "127.0.0.1" } # Argo CD UI/API
+      - { containerPort: 30081, hostPort: 8081, listenAddress: "127.0.0.1" } # orders-api (dev)
+      - { containerPort: 30082, hostPort: 8082, listenAddress: "127.0.0.1" } # orders-api (prod)
+  - role: worker
+  - role: worker

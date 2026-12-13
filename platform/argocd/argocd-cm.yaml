@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+data:
+  # Jenkins gets its own API-key-only account (no UI login), scoped by RBAC below.
+  accounts.jenkins: apiKey
+  # Poll Git every 60s as a fallback; the Gitea webhook makes syncs near-instant.
+  timeout.reconciliation: 60s
+  admin.enabled: "true"
+  statusbadge.enabled: "true"
+  # Show only the useful resources in the UI tree.
+  resource.exclusions: |
+    - apiGroups: ["discovery.k8s.io"]
+      kinds: ["EndpointSlice"]
+      clusters: ["*"]

@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-dev
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: orders, env: dev }
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: orders
+  source:
+    repoURL: GITOPS_REPO_URL
+    targetRevision: main
+    path: orders-api/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: orders-dev
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [ApplyOutOfSyncOnly=true]
+    retry:
+      limit: 3
+      backoff: { duration: 10s, factor: 2, maxDuration: 1m }
